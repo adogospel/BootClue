@@ -5,15 +5,26 @@ import { ConfigError } from './config.js';
 import type { Config } from './config.js';
 import type { Diagnostic } from './report.js';
 
-export async function checkEnvironment(config: Config, processEnv: NodeJS.ProcessEnv): Promise<Diagnostic[]> {
+interface EnvironmentCheck {
+  diagnostics: Diagnostic[];
+  postgresUrl?: { value: string; source: string };
+}
+
+export async function checkEnvironment(config: Config, processEnv: NodeJS.ProcessEnv): Promise<EnvironmentCheck> {
   const fileEnv = await readEnvironmentFile(resolve(config.directory, config.envFile));
   const diagnostics: Diagnostic[] = [];
+  let postgresUrl: EnvironmentCheck['postgresUrl'];
 
   for (const name of config.requiredEnv) {
     const fromProcess = Object.hasOwn(processEnv, name);
     const fromFile = Object.hasOwn(fileEnv, name);
     const value = fromProcess ? processEnv[name] : fromFile ? fileEnv[name] : undefined;
-    if (value?.trim()) continue;
+    if (value?.trim()) {
+      if (name === config.postgres.urlEnv) {
+        postgresUrl = { value, source: fromProcess ? 'process environment' : config.envFile };
+      }
+      continue;
+    }
 
     const diagnostic: Diagnostic = {
       code: 'ENV_MISSING',
@@ -30,7 +41,7 @@ export async function checkEnvironment(config: Config, processEnv: NodeJS.Proces
     diagnostics.push(diagnostic);
   }
 
-  return diagnostics;
+  return { diagnostics, postgresUrl };
 }
 
 async function readEnvironmentFile(path: string): Promise<Record<string, string>> {

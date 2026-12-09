@@ -6,7 +6,7 @@ export interface Diagnostic {
   source?: string;
 }
 
-type CheckStatus = 'pass' | 'warn' | 'fail' | 'skipped';
+export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skipped';
 type CheckName = 'environment' | 'compose' | 'postgresTcp';
 type Checks = Record<CheckName, CheckStatus>;
 

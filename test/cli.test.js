@@ -22,11 +22,11 @@ async function fixture(t) {
   function run(args, overrides = {}) {
     const env = { ...process.env };
     for (const name of Object.keys(env)) {
-      if (['DATABASE_URL', 'TOKEN', 'CUSTOM_URL', 'MULTILINE'].includes(name.toUpperCase())) delete env[name];
+      if (['DATABASE_URL', 'TOKEN', 'CUSTOM_URL', 'MULTILINE', 'DOCKER_CONTEXT', 'DOCKER_HOST'].includes(name.toUpperCase())) delete env[name];
     }
     const result = spawnSync(process.execPath, [cli, ...args], {
       cwd,
-      env: { ...env, ...overrides },
+      env: { ...env, DOCKER_HOST: 'ssh://remote.example', ...overrides },
       encoding: 'utf8',
       timeout: 5000,
     });
@@ -70,24 +70,23 @@ test('invalid usage writes only to stderr and does not echo arguments', async (t
   }
 });
 
-test('a passing check uses one summary line and reports both skipped controls', async (t) => {
+test('an unsupported target skips both external checks and strict mode preserves warnings', async (t) => {
   const { run } = await fixture(t);
-  const env = { DATABASE_URL: 'postgresql://user:url-secret@localhost/db' };
+  const env = { DATABASE_URL: 'postgresql://user:url-secret@remote.example/db?token=query-secret' };
   const result = run(['check'], env);
   assert.equal(result.status, 0);
   assert.equal(result.stderr, '');
-  assert.equal(result.stdout.trim().split('\n').length, 1);
-  assert.match(result.stdout, /BootClue checks passed.*Skipped checks.*Docker Compose.*PostgreSQL TCP/);
-  assert.doesNotMatch(result.stdout, /url-secret/);
+  assert.match(result.stdout, /Skipped checks.*Docker Compose.*PostgreSQL TCP/);
+  assert.doesNotMatch(result.stdout, /url-secret|query-secret|remote\.example/);
 
   const json = run(['check', '--json', '--strict'], env);
-  const report = readReport(json, 0);
-  assert.deepEqual(report.checks, { environment: 'pass', compose: 'skipped', postgresTcp: 'skipped' });
-  assert.equal(report.status, 'pass');
-  assert.deepEqual(report.diagnostics, []);
-  assert.match(report.skippedReasons.compose, /phase 2/);
-  assert.match(report.skippedReasons.postgresTcp, /phase 2/);
-  assert.doesNotMatch(json.stdout, /url-secret/);
+  const report = readReport(json, 1);
+  assert.deepEqual(report.checks, { environment: 'warn', compose: 'skipped', postgresTcp: 'skipped' });
+  assert.equal(report.status, 'fail');
+  assert.deepEqual(report.diagnostics.map(({ severity }) => severity), ['warning', 'warning']);
+  assert.match(report.skippedReasons.compose, /remote/);
+  assert.match(report.skippedReasons.postgresTcp, /loopback/);
+  assert.doesNotMatch(json.stdout, /url-secret|query-secret|remote\.example/);
 });
 
 test('dotenv syntax and custom file paths work from the configuration directory', async (t) => {
@@ -100,17 +99,18 @@ test('dotenv syntax and custom file paths work from the configuration directory'
     postgres: { ...baseConfig.postgres, urlEnv: 'CUSTOM_URL', containerPort: 65535, service: 'db.prod_v1-primary' },
   }, 'custom config/setup.json');
   await write('custom config/compose.yaml', 'services: {}\n');
-  await write('custom config/local.env', '\uFEFFexport TOKEN = "#file-secret" # comment\r\nMULTILINE="line1\r\nline2"\r\nCUSTOM_URL=postgres://localhost/db\r\n');
+  await write('custom config/local.env', '\uFEFFexport TOKEN = "#file-secret" # comment\r\nMULTILINE="line1\r\nline2"\r\nCUSTOM_URL=postgres://remote.example/db\r\n');
 
   const result = run(['check', '--config', join('custom config', 'setup.json'), '--json']);
-  assert.equal(readReport(result, 0).status, 'pass');
+  const report = readReport(result, 0);
+  assert.deepEqual(report.diagnostics.map(({ code }) => code), ['POSTGRES_TARGET_UNSUPPORTED', 'COMPOSE_UNAVAILABLE']);
   assert.doesNotMatch(result.stdout, /file-secret|line1|postgres:\/\//);
 });
 
 test('process values win even when empty, and required variables are reported once', async (t) => {
   const { config, run, write } = await fixture(t);
   await config({ ...baseConfig, requiredEnv: ['TOKEN', 'DATABASE_URL', 'TOKEN'] });
-  await write('.env', 'DATABASE_URL=postgres://user:file-secret@localhost/db\nTOKEN="   "\n');
+  await write('.env', 'DATABASE_URL=postgres://user:file-secret@remote.example/db\nTOKEN="   "\n');
   const env = { DATABASE_URL: '' };
   const result = run(['check', '--json'], env);
   const report = readReport(result, 1);
@@ -119,6 +119,7 @@ test('process values win even when empty, and required variables are reported on
   assert.deepEqual(report.diagnostics.map(({ code, message, source }) => [code, message, source]), [
     ['ENV_MISSING', 'TOKEN is missing or empty.', '.env'],
     ['ENV_MISSING', 'DATABASE_URL is missing or empty.', 'process environment'],
+    ['COMPOSE_UNAVAILABLE', 'Could not verify Compose service db because the effective Docker endpoint is remote or could not be verified as local.', undefined],
   ]);
 
   const plain = run(['check'], env);
@@ -126,7 +127,7 @@ test('process values win even when empty, and required variables are reported on
   assert.equal(plain.stderr, '');
   assert.match(plain.stdout, /ERROR ENV_MISSING.*DATABASE_URL/);
   assert.doesNotMatch(result.stdout + plain.stdout, /file-secret|postgres:\/\//);
-  assert.equal(readReport(run(['check', '--json'], { TOKEN: 'shell-secret' }), 0).status, 'pass');
+  assert.equal(readReport(run(['check', '--json'], { TOKEN: 'shell-secret' }), 0).status, 'warn');
 });
 
 test('configuration and input file errors produce a single redacted JSON report', async (t) => {

@@ -1,0 +1,8 @@
+{
+  "name": "bootclue-node-postgres-example",
+  "private": true,
+  "scripts": {
+    "predev": "node ../../dist/cli.js check",
+    "dev": "node -e \"console.log('BootClue example is ready.')\""
+  }
+}
