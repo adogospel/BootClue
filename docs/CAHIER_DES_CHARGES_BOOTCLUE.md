@@ -213,7 +213,7 @@ Le scénario Compose réel démarre PostgreSQL pour le projet de démonstration 
 - README d’installation et de configuration, exemple `examples/node-postgres/` avec un fichier Compose, un `.env.example` sans vrais secrets et une démonstration du scénario de port incohérent.
 - Tests, CI de vérification, licence MIT proposée et notes de version pour la v0.1.
 - Critère de distribution : inspecter `npm pack --dry-run`, créer le tarball, puis l’installer dans un projet de test séparé pour vérifier les fichiers publiables et le lancement de l’exécutable. Contrôler qu’aucun fichier d’environnement local ni fichier de développement superflu ne se retrouve dans le tarball.
-- Publication npm et création de release GitHub à valider séparément par le mainteneur. Une fois le nom retenu, vérifier sa disponibilité sur le registre officiel avant la publication. Un seul résultat `npm view` ne réserve aucun nom.
+- Publication sur le registre npm public et création d’une release sur GitHub. Suivre la [procédure de publication](PUBLICATION.md).
 
 ## 9. Plan de livraison pour Codex
 

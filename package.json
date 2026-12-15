@@ -2,20 +2,37 @@
   "name": "bootclue",
   "version": "0.1.0",
   "description": "Check a local Node.js project's prerequisites before development.",
+  "license": "MIT",
+  "homepage": "https://github.com/adogospel/BootClue#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adogospel/BootClue.git"
+  },
+  "bugs": {
+    "url": "https://github.com/adogospel/BootClue/issues"
+  },
+  "keywords": ["cli", "dotenv", "docker-compose", "postgresql"],
   "type": "module",
   "bin": {
     "bootclue": "dist/cli.js"
   },
   "files": [
-    "dist"
+    "dist/*.js",
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": "^22.0.0 || ^24.0.0"
   },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test"
+    "test": "npm run build && node --test",
+    "prepack": "npm run build",
+    "smoke:package": "node scripts/smoke-package.mjs"
   },
   "dependencies": {
     "dotenv": "^16.6.1"

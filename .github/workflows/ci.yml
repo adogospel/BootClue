@@ -1,0 +1,70 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node: ['22.x', '24.x']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run smoke:package
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24.x'
+          cache: npm
+      - run: npm ci
+      - name: Build the package archive
+        run: |
+          archive=$(npm pack --json | jq -er '.[0].filename')
+          echo "BOOTCLUE_ARCHIVE=$archive" >> "$GITHUB_ENV"
+      - name: Check the example with PostgreSQL
+        working-directory: examples/node-postgres
+        shell: bash
+        run: |
+          npm install --no-save --package-lock=false "../../$BOOTCLUE_ARCHIVE"
+          cp .env.example .env
+          docker compose up -d --wait --wait-timeout 90 db
+
+          expect_block() {
+            local output code=0
+            output=$(npm run dev 2>&1) || code=$?
+            printf '%s\n' "$output"
+            [[ "$code" -eq 1 ]]
+            grep -Fq "ERROR $1" <<< "$output"
+            if grep -Fq 'BootClue example is ready.' <<< "$output"; then
+              return 1
+            fi
+          }
+
+          expect_block POSTGRES_PORT_MISMATCH
+          sed -i 's/:5432\//:5433\//' .env
+          output=$(npm run dev 2>&1)
+          printf '%s\n' "$output"
+          grep -Fxq 'BootClue checks passed.' <<< "$output"
+          grep -Fxq 'BootClue example is ready.' <<< "$output"
+          docker compose stop db
+          expect_block COMPOSE_SERVICE_NOT_RUNNING
+      - name: Remove example containers
+        if: always()
+        working-directory: examples/node-postgres
+        run: docker compose down
